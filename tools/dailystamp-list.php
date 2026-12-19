@@ -285,7 +285,7 @@ class DailyStamp_List {
 	public static function admin_init() {
 
 		if ( isset( $_POST['dailystamp-list-page'] ) && $_POST['dailystamp-list-page'] ) {
-			if ( check_admin_referer( 'dailystamp-nonce-key', 'dailystamp-list-page' ) ) {
+			if ( check_admin_referer( 'dailystamp-nonce-key', 'dailystamp-list-page' ) && current_user_can( 'edit_pages' ) ) {
 				// 保存処理
 				if ( isset( $_POST['dailystamp-list'] ) && $_POST['dailystamp-list'] ) {
 					self::$saved = update_user_stamp_id( $_POST['dailystamp-list'] );

@@ -55,10 +55,14 @@ function custom_stamping_time(){
 		url: "{$ajaxurl}",
 		data: {
 			"action": "custom_stamping_time",
+			"nonce" : document.getElementById("dailystamp-list-page").value,
 			"mes"   : mes,
 		},
 		success: function( response ){
 			location.reload();
+		},
+		error: function(){
+			alert( "保存できませんでした。画面を開き直してから、もう一度お試しください。" );
 		}
 	});
 	return false;
@@ -70,10 +74,14 @@ function stamping_delete(mes){
 		url: "{$ajaxurl}",
 		data: {
 			"action": "stamping_delete",
+			"nonce" : document.getElementById("dailystamp-list-page").value,
 			"mes"   : mes,
 		},
 		success: function( response ){
 			location.reload();
+		},
+		error: function(){
+			alert( "保存できませんでした。画面を開き直してから、もう一度お試しください。" );
 		}
 	});
 	return false;

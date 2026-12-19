@@ -102,10 +102,27 @@ if ( ! function_exists( 'is_stamp_time' ) ){
 }
 
 /*-------------------------------------------*/
+/* 打刻を管理してよい人かの確認
+/*-------------------------------------------*/
+if ( ! function_exists( 'check_stamp_manager' ) ){
+	/**
+	 * 日別打刻集計の画面を開ける人が、その画面から送ったものでなければ、ここで処理を終える。
+	 *
+	 * @return void
+	 */
+	function check_stamp_manager() {
+		if ( ! current_user_can( 'edit_pages' ) || ! check_ajax_referer( 'dailystamp-nonce-key', 'nonce', false ) ) {
+			wp_die( '打刻を変更する権限がないか、画面の有効期限が切れています。', '', array( 'response' => 403 ) );
+		}
+	}
+}
+
+/*-------------------------------------------*/
 /* 手動打刻追加
 /*-------------------------------------------*/
 if ( ! function_exists( 'custom_stamping_time' ) ){
 	function custom_stamping_time() {
+		check_stamp_manager();
 		$mes     = $_POST['mes'];
 		list( $uid, $pid, $day, $time ) = explode( '||', $mes );
 		// 読めない時刻を打刻として残さない
@@ -128,6 +145,7 @@ if ( ! function_exists( 'custom_stamping_time' ) ){
 /*-------------------------------------------*/
 if ( ! function_exists( 'stamping_delete' ) ){
 	function stamping_delete() {
+		check_stamp_manager();
 		$mes = $_POST['mes'];
 		$pos = strpos( $mes, 'del-' );
 		if( $pos !== false ) {
@@ -146,6 +164,10 @@ if ( ! function_exists( 'delete_user_stampid' ) ){
 					$wpdb->prepare( 
 						"SELECT meta_key, meta_value FROM $wpdb->usermeta WHERE umeta_id = %s", 
 						$umetaid ), 'ARRAY_A' );
+		// 権限の設定など、打刻以外のユーザー情報は消さない
+		if ( empty( $lists ) || 0 !== strpos( $lists[0]['meta_key'], 'stamp_' ) ) {
+			return;
+		}
 		$user = wp_get_current_user();
 		$log = array( wp_date( 'Y-m-d H:i' ), '手動削除', $user->ID, $umetaid, $lists[0]['meta_key'], $lists[0]['meta_value'] );
 		stamping_log( serialize( $log ) );
