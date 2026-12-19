@@ -23,28 +23,30 @@ class DailyStamp_List {
 		$icon_url	= 'dashicons-media-document';
 		$position	= 6;
 		$hook = add_menu_page( $page_title, $menu_title, $capability, $menu_slug, $function, $icon_url, $position );
-		add_action( 'admin_print_scripts-' . $hook, array( __CLASS__, 'enqueue_time_field' ) );
+		add_action( 'admin_print_styles-' . $hook, array( __CLASS__, 'enqueue_time_field' ) );
 	}
 
 	/**
-	 * 時刻欄のスクリプトを読み込む。
+	 * 時刻欄の見た目とスクリプトを読み込む。子テーマの集計画面からも使う。
 	 *
 	 * @return void
 	 */
 	public static function enqueue_time_field() {
-		$file = '/js/time-field.js';
-		wp_enqueue_script( 'attend-time-field', get_template_directory_uri() . $file, array(), filemtime( get_template_directory() . $file ), true );
+		$css = '/css/time-field.css';
+		$js  = '/js/time-field.js';
+		wp_enqueue_style( 'attend-time-field', get_template_directory_uri() . $css, array( 'dashicons' ), filemtime( get_template_directory() . $css ) );
+		wp_enqueue_script( 'attend-time-field', get_template_directory_uri() . $js, array(), filemtime( get_template_directory() . $js ), true );
 	}
 
 	/**
-	 * 全角のままでも打てる時刻欄の HTML を返す。時刻を送るのは文字欄だけ。
+	 * 全角のままでも打てる時刻欄の HTML を返す。時刻を送るのは文字欄だけ。子テーマの集計画面からも使う。
 	 *
 	 * @param string $attributes 文字欄に付ける属性（エスケープ済み）。
 	 * @param string $value      初期値（HH:MM）。
 	 * @param string $row_class  行の編集に合わせて表示を切り替えるクラス。空なら常に表示する。
 	 * @return string HTML。
 	 */
-	private static function time_field( $attributes, $value = '', $row_class = '' ) {
+	public static function time_field( $attributes, $value = '', $row_class = '' ) {
 		$hidden   = '' === $row_class ? '' : ' style="display:none"';
 		$disabled = '' === $row_class ? '' : ' disabled';
 		return '<span class="attend-time ' . esc_attr( $row_class ) . '"' . $hidden . '>'
@@ -86,12 +88,6 @@ class DailyStamp_List {
 		.mr5 {margin-right: 5px!important;}
 		[id^="upt-"].button.button-primary{ margin-right: 5px; }
 		.l_sticky { position: sticky; left: 0px; }
-		.attend-time { position: relative; white-space: nowrap; }
-		.attend-time .attend-time-text { width: 5em; }
-		.attend-time .attend-time-text[aria-invalid="true"] { border-color: #b32d2e; background: #fcf0f1; }
-		.attend-time .attend-time-open { padding: 0 5px; vertical-align: middle; }
-		.attend-time .attend-time-open .dashicons { vertical-align: middle; }
-		.attend-time .attend-time-picker { position: absolute; right: 0; bottom: 0; width: 30px; min-height: 0; height: 100%; padding: 0; opacity: 0; pointer-events: none; }
 		</style>
 		<script>
 		function btn1Click(){

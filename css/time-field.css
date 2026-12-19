@@ -1,0 +1,7 @@
+/* 全角のままでも打てる時刻欄（js/time-field.js と組み） */
+.attend-time { position: relative; white-space: nowrap; }
+.attend-time .attend-time-text { width: 5em; }
+.attend-time .attend-time-text[aria-invalid="true"] { border-color: #b32d2e; background: #fcf0f1; }
+.attend-time .attend-time-open { padding: 0 5px; vertical-align: middle; }
+.attend-time .attend-time-open .dashicons { vertical-align: middle; }
+.attend-time .attend-time-picker { position: absolute; right: 0; bottom: 0; width: 30px; min-height: 0; height: 100%; padding: 0; opacity: 0; pointer-events: none; }
