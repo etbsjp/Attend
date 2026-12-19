@@ -61,8 +61,10 @@ function custom_stamping_time(){
 		success: function( response ){
 			location.reload();
 		},
-		error: function(){
-			alert( "保存できませんでした。画面を開き直してから、もう一度お試しください。" );
+		error: function( xhr ){
+			// 入力の直しで済むものは、サーバーが返した理由をそのまま見せる
+			var fixable = xhr.status === 400 || xhr.status === 409;
+			alert( fixable ? xhr.responseText : "保存できませんでした。画面を開き直してから、もう一度お試しください。" );
 		}
 	});
 	return false;

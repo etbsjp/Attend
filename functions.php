@@ -16,7 +16,7 @@ if ( ! function_exists( 'attend_styles' ) ){
 	function attend_styles() {
 		wp_enqueue_style( 'main', get_template_directory_uri() . '/css/main.css', array(), '1.0.0');
 		wp_enqueue_script( 'appf', get_template_directory_uri() . '/js/appf.js', array( 'jquery' ), '1.0.0', true );
-		wp_enqueue_script( 'ajjs', get_template_directory_uri() . '/js/ajjs.php', array( 'jquery' ), '1.0.2', true );
+		wp_enqueue_script( 'ajjs', get_template_directory_uri() . '/js/ajjs.php', array( 'jquery' ), '1.0.3', true );
 	}
 	function attend_adm_styles() {
 		$_custom_files = '';
@@ -29,7 +29,7 @@ if ( ! function_exists( 'attend_styles' ) ){
 	}
 	function attend_adm_ss($_custom_files, $_file_name){
 		$_current_theme_dir = get_template_directory_uri();
-		$_custom_files .= '<script type="text/javascript" src="' .$_current_theme_dir . '/js/' . $_file_name . '?ver=1.0.2' . '"></script>';
+		$_custom_files .= '<script type="text/javascript" src="' .$_current_theme_dir . '/js/' . $_file_name . '?ver=1.0.3' . '"></script>';
 		return $_custom_files."\n";
 	}
 	add_action( 'wp_enqueue_scripts', 'attend_styles');

@@ -118,22 +118,90 @@ if ( ! function_exists( 'check_stamp_manager' ) ){
 }
 
 /*-------------------------------------------*/
+/* 手で入れた時刻の日時
+/*-------------------------------------------*/
+if ( ! function_exists( 'manual_stamp_datetime' ) ){
+	/**
+	 * 営業日付と時刻から、打刻として保存する日時を返す。締めの時刻より前は翌日として扱う。
+	 *
+	 * @param string $day          営業日付（YYYY-MM-DD）。
+	 * @param string $time         時刻（HH:MM）。
+	 * @param string $closing_time 締めの時刻（HH:MM）。
+	 * @return string 日時（YYYY-MM-DD HH:MM:SS）。
+	 */
+	function manual_stamp_datetime( $day, $time, $closing_time ) {
+		if ( strtotime( $day . ' ' . $time ) < strtotime( $day . ' ' . $closing_time ) ) {
+			$day = date( 'Y-m-d', strtotime( $day . ' +1 day' ) );
+		}
+		return $day . ' ' . $time . ':00';
+	}
+}
+
+if ( ! function_exists( 'sort_stamps' ) ){
+	/**
+	 * 打刻を時刻の早い順に並べ替える。出勤と退勤は並び順で決まるため、保存の前に通す。
+	 *
+	 * @param array $stamps 1日分の打刻。
+	 * @return array 並べ替えた打刻。
+	 */
+	function sort_stamps( $stamps ) {
+		usort(
+			$stamps,
+			function ( $a, $b ) {
+				return strtotime( $a[1] ) - strtotime( $b[1] );
+			}
+		);
+		return $stamps;
+	}
+}
+
+/*-------------------------------------------*/
 /* 手動打刻追加
 /*-------------------------------------------*/
 if ( ! function_exists( 'custom_stamping_time' ) ){
+	/**
+	 * 集計画面の「追加」を受け取り、その日の打刻に1件足す。保存できないときは理由を返す。
+	 *
+	 * @return void
+	 */
 	function custom_stamping_time() {
 		check_stamp_manager();
-		$mes     = $_POST['mes'];
-		list( $uid, $pid, $day, $time ) = explode( '||', $mes );
-		// 読めない時刻を打刻として残さない
+		list( $uid, $pid, $day, $time ) = array_pad( explode( '||', wp_unslash( $_POST['mes'] ) ), 4, '' );
+
+		// 読めない内容を打刻として残さない
+		if ( ! get_userdata( (int) $uid ) ) {
+			wp_die( 'ユーザーを選んでください。', '', array( 'response' => 400 ) );
+		}
+		if ( ! get_post( (int) $pid ) || 0 === (int) $pid ) {
+			wp_die( '勤務場所を選んでください。', '', array( 'response' => 400 ) );
+		}
+		if ( ! preg_match( '/\A(\d{4})-(\d{2})-(\d{2})\z/', $day, $ymd ) || ! checkdate( (int) $ymd[2], (int) $ymd[3], (int) $ymd[1] ) ) {
+			wp_die( '日付を入力してください。', '', array( 'response' => 400 ) );
+		}
 		if ( ! is_stamp_time( $time ) ) {
 			wp_die( '時刻が正しくありません。', '', array( 'response' => 400 ) );
 		}
-		$ymd     = str_replace( '-', '', $day );
-		$array[] = array( $pid, $day . ' ' . $time . ':00', $_SERVER['REMOTE_ADDR'], '手動追加' );
-		update_user_meta( $uid , 'stamp_' . $ymd , $array );
+
+		$options  = get_option( 'attend-setting', Attend_Admin::options_default() );
+		$datetime = manual_stamp_datetime( $day, $time, $options['closing-time'] );
+		$key      = 'stamp_' . str_replace( '-', '', $day );
+		$stamps   = get_user_meta( (int) $uid, $key, true );
+		$stamps   = is_array( $stamps ) ? $stamps : array();
+
+		// ボタンの二度押しで同じ打刻が増えるのを防ぐ
+		if ( in_array( $datetime, array_column( $stamps, 1 ), true ) ) {
+			wp_die( 'この日には、同じ時刻の打刻がすでにあります。', '', array( 'response' => 409 ) );
+		}
+		// 上限を超えた分は集計画面に並ばないため、足さずに知らせる
+		if ( count( $stamps ) >= (int) $options['upper-limit'] ) {
+			wp_die( 'この日の打刻は、すでに上限の件数まで入っています。一覧の「表示」から直してください。', '', array( 'response' => 409 ) );
+		}
+
+		// すでにある打刻に足して保存する
+		$stamps[] = array( $pid, $datetime, $_SERVER['REMOTE_ADDR'], '手動追加' );
+		update_user_meta( (int) $uid, $key, wp_slash( sort_stamps( $stamps ) ) );
 		$user = wp_get_current_user();
-		$log = array( wp_date( 'Y-m-d H:i' ), '手動追加', $user->ID, 'NEW', 'stamp_' . $ymd, '' );
+		$log = array( wp_date( 'Y-m-d H:i' ), '手動追加', $user->ID, 'NEW', $key, '' );
 		stamping_log( serialize( $log ) );
 		die();
 	}
@@ -383,71 +451,60 @@ if ( ! function_exists( 'working_hhh_column' ) ){
 /*-------------------------------------------*/
 if ( ! function_exists( 'update_user_stamp_id' ) ){
 	/**
-	 * 1行分の打刻を、送られた勤務場所と時刻で書き換える。
+	 * 集計画面で開いた行の打刻を、行ごとに保存する。1つでも保存できない行があれば、どの行も変えない。
 	 *
-	 * @param array $array 勤務場所と時刻が交互に並んだ値。
-	 * @return bool 保存したら true。勤務場所があるのに時刻が正しくなければ、何も保存せず false。
+	 * @param array $array 送信内容。キーは「pli-行の番号-何件目」（勤務場所）と「apt-行の番号-何件目」（時刻）。
+	 * @return bool 保存できたら true、保存しなかったら false。
 	 */
 	function update_user_stamp_id( $array ) {
 		global $wpdb;
-		// 1つでも読めない時刻があれば、途中まで書き換えないよう先に止める
-		foreach ( array_chunk( array_values( $array ), 2 ) as $pair ) {
-			if ( 0 != $pair[0] && ! is_stamp_time( isset( $pair[1] ) ? $pair[1] : '' ) ) {
+		$options = get_option( 'attend-setting', Attend_Admin::options_default() );
+
+		// 複数の行を同時に開いて送ると全部が一緒に届くため、行ごとに分ける
+		$rows = array();
+		foreach ( $array as $key => $val ) {
+			if ( preg_match( '/\A(pli|apt)-(\d+)-(\d+)\z/', $key, $parts ) ) {
+				$rows[ $parts[2] ][ $parts[3] ][ $parts[1] ] = $val;
+			}
+		}
+		if ( empty( $rows ) ) {
+			return false;
+		}
+
+		// 途中まで書き換えないよう、全部の行を確かめてから保存する
+		$updates = array();
+		foreach ( $rows as $umetaid => $fields ) {
+			$saved = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT user_id, meta_key, meta_value FROM $wpdb->usermeta WHERE umeta_id = %d",
+					$umetaid ), 'ARRAY_A' );
+			// 削除済みの行や、権限の設定など打刻以外のユーザー情報は書き換えない
+			if ( ! $saved || ! preg_match( '/\Astamp_(\d{4})(\d{2})(\d{2})\z/', $saved['meta_key'], $ymd ) ) {
 				return false;
 			}
-		}
-		$options = get_option( 'attend-setting', Attend_Admin::options_default() );
-		$a = 1;
-		$ans = array();
-		$sort = array();
-		foreach( $array as $key => $val ){
-			$moto = explode("-", $key);
-			if($a % 2 == 0) {
-				if($place != 0) {
-					//$time1 = strtotime( $old );
-					$time2 = strtotime( $day . ' ' . $val );
-					$day2 = date( 'Y-m-d', strtotime( $day . '+1 day' ) );
-					$time3 = strtotime( $day . ' ' . $options['closing-time']);
-					//$diff  = $time2 - $time1;
-					$diff  = $time2 - $time3;
-					if($diff >= 0) {
-						$ans[] = array( $place, $day . ' ' . $val . ':00', $_SERVER['REMOTE_ADDR'], '手動更新' );
-						//$old = $day . ' ' . $val;
-						$sort[] = strtotime( $day . ' ' . $val );
-					} else {
-						$day2 = date( 'Y-m-d', strtotime( $day . '+1 day' ) );
-						$ans[] = array( $place, $day2 . ' ' . $val . ':00', $_SERVER['REMOTE_ADDR'], '手動更新' );
-						//$old = $day2 . ' ' . $val;
-						$sort[] = strtotime( $day2 . ' ' . $val );
-					}
+			$day    = $ymd[1] . '-' . $ymd[2] . '-' . $ymd[3];
+			$stamps = array();
+			foreach ( $fields as $field ) {
+				$place = isset( $field['pli'] ) ? $field['pli'] : 0;
+				$time  = isset( $field['apt'] ) ? $field['apt'] : '';
+				if ( 0 == $place ) {
+					continue;
 				}
-			} else {
-				if($a == 1) {
-					$umetaid = $moto[1];
-					$lists = $wpdb->get_results(
-						$wpdb->prepare( 
-							"SELECT umeta_id, user_id, meta_key, meta_value FROM $wpdb->usermeta 
-							WHERE umeta_id = %s ORDER BY %d ", 
-							$umetaid, 1 ), 'ARRAY_A' );
-					$day = str_replace("stamp_", "", $lists[0]['meta_key'] );
-					$day = substr( $day, 0, 4 ) . '-' . substr( $day, 4, 2 ) . '-' . substr( $day, 6, 2 );
-					$userid = $lists[0]['user_id'];
-					$stampymd = $lists[0]['meta_key'];
-					$user = wp_get_current_user();
-					$log = array( wp_date( 'Y-m-d H:i' ), '手動更新', $user->ID, $umetaid, $stampymd, $lists[0]['meta_value'] );
-					$place = $val;
-					//$old = $day . ' ' . $options['start-time'] . ':00';
-				} else {
-					$place = $val;
+				if ( ! is_stamp_time( $time ) ) {
+					return false;
 				}
+				$stamps[] = array( $place, manual_stamp_datetime( $day, $time, $options['closing-time'] ), $_SERVER['REMOTE_ADDR'], '手動更新' );
 			}
-			$a++;
+			$updates[ $umetaid ] = array( $saved, sort_stamps( $stamps ) );
 		}
-		if (!empty($sort)) {
-			array_multisort($sort, $ans);
+
+		// 行ごとに保存し、直す前の内容を履歴に残す
+		$user = wp_get_current_user();
+		foreach ( $updates as $umetaid => $update ) {
+			list( $saved, $stamps ) = $update;
+			update_user_meta( $saved['user_id'], $saved['meta_key'], $stamps );
+			stamping_log( serialize( array( wp_date( 'Y-m-d H:i' ), '手動更新', $user->ID, $umetaid, $saved['meta_key'], $saved['meta_value'] ) ) );
 		}
-		update_user_meta( $userid , $stampymd , $ans );
-		stamping_log( serialize( $log ) );
 		return true;
 	}
 }
