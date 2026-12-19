@@ -55,7 +55,7 @@ function custom_stamping_time(){
 		url: "{$ajaxurl}",
 		data: {
 			"action": "custom_stamping_time",
-			"nonce" : document.getElementById("dailystamp-list-page").value,
+			"nonce" : attendStampNonce,
 			"mes"   : mes,
 		},
 		success: function( response ){
@@ -74,7 +74,7 @@ function stamping_delete(mes){
 		url: "{$ajaxurl}",
 		data: {
 			"action": "stamping_delete",
-			"nonce" : document.getElementById("dailystamp-list-page").value,
+			"nonce" : attendStampNonce,
 			"mes"   : mes,
 		},
 		success: function( response ){

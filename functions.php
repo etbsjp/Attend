@@ -16,16 +16,20 @@ if ( ! function_exists( 'attend_styles' ) ){
 	function attend_styles() {
 		wp_enqueue_style( 'main', get_template_directory_uri() . '/css/main.css', array(), '1.0.0');
 		wp_enqueue_script( 'appf', get_template_directory_uri() . '/js/appf.js', array( 'jquery' ), '1.0.0', true );
-		wp_enqueue_script( 'ajjs', get_template_directory_uri() . '/js/ajjs.php', array( 'jquery' ), '1.0.1', true );
+		wp_enqueue_script( 'ajjs', get_template_directory_uri() . '/js/ajjs.php', array( 'jquery' ), '1.0.2', true );
 	}
 	function attend_adm_styles() {
 		$_custom_files = '';
+		// 打刻の追加・削除に添える合言葉。子テーマの集計画面からも使うため、画面ごとではなくここで渡す
+		if ( current_user_can( 'edit_pages' ) ) {
+			$_custom_files .= '<script>var attendStampNonce = "' . esc_js( wp_create_nonce( 'dailystamp-nonce-key' ) ) . '";</script>' . "\n";
+		}
 		$_custom_files = attend_adm_ss( $_custom_files, 'ajjs.php' );
 		echo $_custom_files;
 	}
 	function attend_adm_ss($_custom_files, $_file_name){
 		$_current_theme_dir = get_template_directory_uri();
-		$_custom_files .= '<script type="text/javascript" src="' .$_current_theme_dir . '/js/' . $_file_name . '?ver=1.0.1' . '"></script>';
+		$_custom_files .= '<script type="text/javascript" src="' .$_current_theme_dir . '/js/' . $_file_name . '?ver=1.0.2' . '"></script>';
 		return $_custom_files."\n";
 	}
 	add_action( 'wp_enqueue_scripts', 'attend_styles');
