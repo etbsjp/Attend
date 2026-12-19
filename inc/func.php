@@ -87,12 +87,31 @@ if ( ! function_exists( 'stamplist_view' ) ){
 }
 
 /*-------------------------------------------*/
+/* 時刻の形の確認
+/*-------------------------------------------*/
+if ( ! function_exists( 'is_stamp_time' ) ){
+	/**
+	 * 打刻として保存できる時刻（HH:MM）かを判定する。
+	 *
+	 * @param mixed $time 確かめる値。
+	 * @return bool 00:00〜23:59 の形なら true。
+	 */
+	function is_stamp_time( $time ) {
+		return is_string( $time ) && 1 === preg_match( '/\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z/', $time );
+	}
+}
+
+/*-------------------------------------------*/
 /* 手動打刻追加
 /*-------------------------------------------*/
 if ( ! function_exists( 'custom_stamping_time' ) ){
 	function custom_stamping_time() {
 		$mes     = $_POST['mes'];
 		list( $uid, $pid, $day, $time ) = explode( '||', $mes );
+		// 読めない時刻を打刻として残さない
+		if ( ! is_stamp_time( $time ) ) {
+			wp_die( '時刻が正しくありません。', '', array( 'response' => 400 ) );
+		}
 		$ymd     = str_replace( '-', '', $day );
 		$array[] = array( $pid, $day . ' ' . $time . ':00', $_SERVER['REMOTE_ADDR'], '手動追加' );
 		update_user_meta( $uid , 'stamp_' . $ymd , $array );
@@ -341,8 +360,20 @@ if ( ! function_exists( 'working_hhh_column' ) ){
 /* umeta_id ベースで更新
 /*-------------------------------------------*/
 if ( ! function_exists( 'update_user_stamp_id' ) ){
+	/**
+	 * 1行分の打刻を、送られた勤務場所と時刻で書き換える。
+	 *
+	 * @param array $array 勤務場所と時刻が交互に並んだ値。
+	 * @return bool 保存したら true。勤務場所があるのに時刻が正しくなければ、何も保存せず false。
+	 */
 	function update_user_stamp_id( $array ) {
 		global $wpdb;
+		// 1つでも読めない時刻があれば、途中まで書き換えないよう先に止める
+		foreach ( array_chunk( array_values( $array ), 2 ) as $pair ) {
+			if ( 0 != $pair[0] && ! is_stamp_time( isset( $pair[1] ) ? $pair[1] : '' ) ) {
+				return false;
+			}
+		}
 		$options = get_option( 'attend-setting', Attend_Admin::options_default() );
 		$a = 1;
 		$ans = array();
@@ -395,6 +426,7 @@ if ( ! function_exists( 'update_user_stamp_id' ) ){
 		}
 		update_user_meta( $userid , $stampymd , $ans );
 		stamping_log( serialize( $log ) );
+		return true;
 	}
 }
 

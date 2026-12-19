@@ -2,6 +2,13 @@
 
 class DailyStamp_List {
 
+	/**
+	 * 更新の結果。送信がなければ null、保存できたら true、時刻が正しくなければ false。
+	 *
+	 * @var bool|null
+	 */
+	private static $saved = null;
+
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'add_menu' ), 10, 2 );
 		add_action( 'admin_init', array( __CLASS__, 'admin_init' ), 10, 2 );
@@ -15,7 +22,36 @@ class DailyStamp_List {
 		$function   = array( __CLASS__, 'list_page' );
 		$icon_url	= 'dashicons-media-document';
 		$position	= 6;
-		add_menu_page( $page_title, $menu_title, $capability, $menu_slug, $function, $icon_url, $position );
+		$hook = add_menu_page( $page_title, $menu_title, $capability, $menu_slug, $function, $icon_url, $position );
+		add_action( 'admin_print_scripts-' . $hook, array( __CLASS__, 'enqueue_time_field' ) );
+	}
+
+	/**
+	 * 時刻欄のスクリプトを読み込む。
+	 *
+	 * @return void
+	 */
+	public static function enqueue_time_field() {
+		$file = '/js/time-field.js';
+		wp_enqueue_script( 'attend-time-field', get_template_directory_uri() . $file, array(), filemtime( get_template_directory() . $file ), true );
+	}
+
+	/**
+	 * 全角のままでも打てる時刻欄の HTML を返す。時刻を送るのは文字欄だけ。
+	 *
+	 * @param string $attributes 文字欄に付ける属性（エスケープ済み）。
+	 * @param string $value      初期値（HH:MM）。
+	 * @param string $row_class  行の編集に合わせて表示を切り替えるクラス。空なら常に表示する。
+	 * @return string HTML。
+	 */
+	private static function time_field( $attributes, $value = '', $row_class = '' ) {
+		$hidden   = '' === $row_class ? '' : ' style="display:none"';
+		$disabled = '' === $row_class ? '' : ' disabled';
+		return '<span class="attend-time ' . esc_attr( $row_class ) . '"' . $hidden . '>'
+			. '<input type="text" class="attend-time-text" aria-label="打刻時間" autocomplete="off" value="' . esc_attr( $value ) . '" ' . $attributes . $disabled . '>'
+			. '<button type="button" class="button attend-time-open" aria-label="時刻を一覧から選ぶ"' . $disabled . '><span class="dashicons dashicons-clock" aria-hidden="true"></span></button>'
+			. '<input type="time" class="attend-time-picker" tabindex="-1" aria-hidden="true"' . $disabled . '>'
+			. '</span>';
 	}
 
 	public static function list_page() {
@@ -36,11 +72,13 @@ class DailyStamp_List {
 		list( $plc_htm, $plc_html ) = stamp_shop_list( $pst1 );
 		list( $uid_htm, $uid_html ) = stamp_users_list(0);
 
+		$time_new = self::time_field( 'id="api-new"' );
+
 		echo header_css_html();
 
 		$body_html = <<< EOF
 		<style type="text/css">
-		.bill-list { overflow-x: scroll; }
+		.bill-list { overflow: scroll; max-height: 480px; }
 		.bill-list-table {
 		width: 100%;
 		white-space: nowrap;
@@ -48,6 +86,12 @@ class DailyStamp_List {
 		.mr5 {margin-right: 5px!important;}
 		[id^="upt-"].button.button-primary{ margin-right: 5px; }
 		.l_sticky { position: sticky; left: 0px; }
+		.attend-time { position: relative; white-space: nowrap; }
+		.attend-time .attend-time-text { width: 5em; }
+		.attend-time .attend-time-text[aria-invalid="true"] { border-color: #b32d2e; background: #fcf0f1; }
+		.attend-time .attend-time-open { padding: 0 5px; vertical-align: middle; }
+		.attend-time .attend-time-open .dashicons { vertical-align: middle; }
+		.attend-time .attend-time-picker { position: absolute; right: 0; bottom: 0; width: 30px; min-height: 0; height: 100%; padding: 0; opacity: 0; pointer-events: none; }
 		</style>
 		<script>
 		function btn1Click(){
@@ -63,8 +107,8 @@ class DailyStamp_List {
 		<input type="button" class="button button-primary ml10" value="集計" onclick="btn1Click();">&emsp;<button type="button" class="button button-primary" id="dl-xlsx">Download XLSX</button></p>
 		<p>ユーザー<select id="uid-new">{$uid_htm}</select>&emsp;
 		勤務場所<select id="pli-new">{$plc_htm}</select>&emsp;
-		打刻時間<input type="time" id="api-new" />&nbsp;
-		<input type="button" class="button button-primary ml10" value="追加" onclick="custom_stamping_time();"></p>
+		打刻時間{$time_new}&nbsp;
+		<input type="button" class="button button-primary ml10" value="追加" onclick="if ( attendTimeField.check( 'api-new' ) ) { custom_stamping_time(); }"></p>
 		<form id="dailystamp-list-form" method="post" action="">
 		EOF;
 		echo $body_html;
@@ -73,10 +117,10 @@ class DailyStamp_List {
 		echo $table1;
 		echo '</form>';
 
-		if(isset($_POST['dailystamp-list-page'])) {
-			if( true == $_POST['dailystamp-list-page']){
-				echo '<div id="settings_updated" class="updated notice is-dismissible"><p><strong>保存しました。</strong></p></div>';
-			} 
+		if ( true === self::$saved ) {
+			echo '<div id="settings_updated" class="updated notice is-dismissible"><p><strong>保存しました。</strong></p></div>';
+		} elseif ( false === self::$saved ) {
+			echo '<div class="notice notice-error is-dismissible"><p><strong>時刻が正しくないため、保存していません。</strong></p></div>';
 		}
 
 		$wid = '[{ wpx : 50 },{ wpx : 72 },{ wpx : 72 }]';
@@ -95,7 +139,7 @@ class DailyStamp_List {
 		$body_table .='<table class="bill-list-table table-to-export" data-sheet-name="日別打刻集計">';
 		$body_table .= <<< EOF
 		<thead>
-		<tr>
+		<tr style="position: sticky; top: 0; z-index: 2;">
 		<th>ID</th>
 		<th class="l_sticky">ユーザー</th>
 		<th>営業日付</th>
@@ -148,7 +192,7 @@ class DailyStamp_List {
 						$a++;
 						list( $plc_htm, $plc_html ) = stamp_shop_list( $val[0] );
 						$body_table .= '<td><span class="pls-' . $list['umeta_id'] . '">' . get_the_title( $val[0] ) . '</span><select class="pli-' . $list['umeta_id'] . '" name="dailystamp-list[pli-' . $list['umeta_id'] . '-' . $a . ']" style="display:none" disabled>' . $plc_htm . '</select></td>';
-						$body_table .= '<td><span class="aps-' . $list['umeta_id'] . '">' . date( 'H:i', strtotime($val[1]) ) . '</span><input type="time" class="api-' . $list['umeta_id'] . '" name="dailystamp-list[apt-' . $list['umeta_id'] . '-' . $a . ']" value="' . date( 'H:i', strtotime($val[1]) ) . '" style="display:none" disabled/></td>';
+						$body_table .= '<td><span class="aps-' . $list['umeta_id'] . '">' . date( 'H:i', strtotime($val[1]) ) . '</span>' . self::time_field( 'name="dailystamp-list[apt-' . $list['umeta_id'] . '-' . $a . ']"', date( 'H:i', strtotime($val[1]) ), 'api-' . $list['umeta_id'] ) . '</td>';
 					}
 					$m = count($value);
 					$v =  $lmt - $m;
@@ -156,7 +200,7 @@ class DailyStamp_List {
 					for($j = 1; $j <= $v; $j++){
 						$a++;
 						$body_table .= '<td><select class="pli-' . $list['umeta_id'] . '" name="dailystamp-list[pli-' . $list['umeta_id'] . '-' . $a . ']" style="display:none" disabled>' . $plc_htm . '</select></td>';
-						$body_table .= '<td><input type="time" class="api-' . $list['umeta_id'] . '" name="dailystamp-list[apt-' . $list['umeta_id'] . '-' . $a . ']" value="" style="display:none" disabled/></td>';
+						$body_table .= '<td>' . self::time_field( 'name="dailystamp-list[apt-' . $list['umeta_id'] . '-' . $a . ']"', '', 'api-' . $list['umeta_id'] ) . '</td>';
 					}
 					$day1 = working_hours_1d( $list['meta_value'], $list['umeta_id'] );
 					$total1[] = $day1;
@@ -167,7 +211,7 @@ class DailyStamp_List {
 			}
 		}
 		$body_table .= <<< EOF
-		<tr>
+		<tr style="position: sticky; bottom: 0;">
 		<th colspan="3" class="l_sticky">合計&emsp;&emsp;(勤務人数{$n}人)</th>
 		EOF;
 		for($i = 2; $i <= $lmt; $i = $i + 2){
@@ -209,7 +253,7 @@ class DailyStamp_List {
 					jQuery('.' + plbox).prop('disabled', false);
 					jQuery('.' + pllbl).hide();
 					jQuery('.' + apbox).show();
-					jQuery('.' + apbox).prop('disabled', false);
+					jQuery('.' + apbox).find('input, button').prop('disabled', false);
 					jQuery('.' + aplbl).hide();
 					break;
 				case 'ccl':
@@ -228,7 +272,7 @@ class DailyStamp_List {
 					jQuery('.' + plbox).prop('disabled', true);
 					jQuery('.' + pllbl).show();
 					jQuery('.' + apbox).hide();
-					jQuery('.' + apbox).prop('disabled', true);
+					jQuery('.' + apbox).find('input, button').prop('disabled', true);
 					jQuery('.' + aplbl).show();
 					break;
 			}
@@ -244,7 +288,7 @@ class DailyStamp_List {
 			if ( check_admin_referer( 'dailystamp-nonce-key', 'dailystamp-list-page' ) ) {
 				// 保存処理
 				if ( isset( $_POST['dailystamp-list'] ) && $_POST['dailystamp-list'] ) {
-					update_user_stamp_id( $_POST['dailystamp-list'] );
+					self::$saved = update_user_stamp_id( $_POST['dailystamp-list'] );
 				}
 			} 
 		} 
